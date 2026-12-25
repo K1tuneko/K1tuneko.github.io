@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OUTSIDER Scenario Studio - シナリオ制作＆再生ツール</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts (Noto Sans JP & Inter) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans JP"', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            slatebg: '#0b101b',
+            panel: '#121927',
+            panelHover: '#192235',
+            borderDark: '#233047',
+            accent: '#38bdf8',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #0b101b;
+      color: #e2e8f0;
+      font-family: "Noto Sans JP", "Inter", sans-serif;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0b101b; }
+    ::-webkit-scrollbar-thumb { background: #233047; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #38bdf8; }
+
+    .dragging { opacity: 0.45; border: 1px dashed #38bdf8 !important; }
+    .drag-over { border-top: 2px solid #38bdf8 !important; }
+
+    @keyframes bounce-dot {
+      0%, 100% { transform: translateY(0); opacity: 0.9; }
+      50% { transform: translateY(4px); opacity: 0.4; }
+    }
+    .animate-next { animation: bounce-dot 1.2s infinite ease-in-out; }
+    .sprite-img { transition: opacity 0.25s ease, transform 0.25s ease; }
+
+    /* 色マスク点滅 */
+    @keyframes maskFlash {
+      0%   { opacity: 0; }
+      20%  { opacity: var(--mask-alpha, 0.75); }
+      50%  { opacity: 0.08; }
+      75%  { opacity: var(--mask-alpha, 0.75); }
+      100% { opacity: 0; }
+    }
+    .color-mask.flashing {
+      animation: maskFlash var(--mask-dur, 0.45s) ease-in-out var(--mask-count, 2) forwards;
+    }
+
+    /* 画面振動 */
+    @keyframes shakeWeak {
+      0%,100% { transform: translate(0,0); }
+      20% { transform: translate(-4px, 2px); }
+      40% { transform: translate(4px, -2px); }
+      60% { transform: translate(-3px, -3px); }
+      80% { transform: translate(3px, 3px); }
+    }
+    @keyframes shakeStrong {
+      0%,100% { transform: translate(0,0); }
+      15% { transform: translate(-12px, 8px); }
+      30% { transform: translate(12px, -9px); }
+      45% { transform: translate(-11px, -7px); }
+      60% { transform: translate(11px, 9px); }
+      75% { transform: translate(-8px, 6px); }
+      90% { transform: translate(8px, -5px); }
+    }
+    @keyframes shakeHorizontal {
+      0%,100% { transform: translateX(0); }
+      20% { transform: translateX(-14px); }
+      40% { transform: translateX(14px); }
+      60% { transform: translateX(-10px); }
+      80% { transform: translateX(10px); }
+    }
+    .shake-weak { animation: shakeWeak 0.35s ease-in-out 2 forwards; }
+    .shake-strong { animation: shakeStrong 0.45s ease-in-out 2 forwards; }
+    .shake-horizontal { animation: shakeHorizontal 0.4s ease-in-out 2 forwards; }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- ==================== TOP HEADER ==================== -->
+  <header class="h-14 bg-panel border-b border-borderDark px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 z-20">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center shrink-0">
+        <span class="text-cyan-300 font-bold text-sm">OS</span>
+      </div>
+      <div class="hidden sm:block leading-tight">
+        <h1 class="text-sm font-semibold tracking-wide text-slate-100">OUTSIDER Scenario Studio</h1>
+        <p class="text-[10px] text-slate-400">IndexedDB 自動保存・演出対応</p>
+      </div>
+      <div class="h-6 w-px bg-borderDark mx-1 hidden sm:block"></div>
+      <div class="flex items-center gap-1.5 min-w-0">
+        <select id="projectSelect" class="bg-slatebg border border-borderDark text-slate-100 text-xs sm:text-sm rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-cyan-400 max-w-[160px] sm:max-w-[240px] truncate"></select>
+        <button id="btnNewProject" title="新規プロジェクト" class="p-1.5 rounded-lg bg-panelHover hover:bg-cyan-500/20 border border-borderDark hover:border-cyan-400/50 text-cyan-300 text-xs px-2 transition">
+          ＋新規
+        </button>
+        <button id="btnRenameProject" title="プロジェクト名変更" class="p-1.5 rounded-lg bg-panelHover hover:bg-slate-700 border border-borderDark text-slate-300 text-xs px-2 transition hidden md:inline-block">
+          名前変更
+        </button>
+        <button id="btnDeleteProject" title="プロジェクト削除" class="p-1.5 rounded-lg bg-panelHover hover:bg-rose-500/20 border border-borderDark hover:border-rose-400/50 text-rose-300 text-xs px-2 transition">
+          削除
+        </button>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="btnPlayAll" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-cyan-200 text-xs sm:text-sm font-medium transition shadow-sm">
+        <span>▶</span><span class="hidden sm:inline">最初から再生</span>
+      </button>
+      <div class="relative">
+        <button id="btnMenuExport" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-panelHover hover:bg-slate-700 border border-borderDark text-slate-200 text-xs sm:text-sm transition">
+          <span>共有・出力 ▾</span>
+        </button>
+        <div id="exportDropdown" class="hidden absolute right-0 mt-1.5 w-56 bg-panel border border-borderDark rounded-xl shadow-2xl py-1.5 z-50">
+          <button id="btnExportJSON" class="w-full text-left px-3.5 py-2 text-xs text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-200 transition flex flex-col">
+            <span class="font-medium">JSON 書き出し（完全版）</span>
+            <span class="text-[10px] text-slate-400">画像・音声・演出込みで友人へ共有</span>
+          </button>
+          <button id="btnImportJSON" class="w-full text-left px-3.5 py-2 text-xs text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-200 transition flex flex-col">
+            <span class="font-medium">JSON 読み込み</span>
+            <span class="text-[10px] text-slate-400">受け取ったプロジェクトを復元</span>
+          </button>
+          <div class="my-1 border-t border-borderDark"></div>
+          <button id="btnExportTXT" class="w-full text-left px-3.5 py-2 text-xs text-slate-200 hover:bg-cyan-500/15 hover:text-cyan-200 transition flex flex-col">
+            <span class="font-medium">テキスト出力（.txt）</span>
+            <span class="text-[10px] text-slate-400">演出メモ付き・RPGツクールMZ用</span>
+          </button>
+        </div>
+      </div>
+      <input type="file" id="importJsonInput" accept=".json,application/json" class="hidden" />
+    </div>
+  </header>
+
+  <!-- ==================== NAVIGATION TABS ==================== -->
+  <nav class="h-10 bg-slatebg border-b border-borderDark px-3 sm:px-5 flex items-center gap-1 shrink-0 overflow-x-auto">
+    <button data-tab="editor" class="tab-btn px-3.5 py-1.5 rounded-t-lg text-xs sm:text-sm font-medium border-b-2 border-cyan-400 text-cyan-200 bg-panel/60 transition whitespace-nowrap">
+      📝 シナリオ編集
+    </button>
+    <button data-tab="characters" class="tab-btn px-3.5 py-1.5 rounded-t-lg text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition whitespace-nowrap">
+      👤 キャラ・表情立ち絵
+    </button>
+    <button data-tab="backgrounds" class="tab-btn px-3.5 py-1.5 rounded-t-lg text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition whitespace-nowrap">
+      🖼️ 仮背景管理
+    </button>
+    <button data-tab="audio" class="tab-btn px-3.5 py-1.5 rounded-t-lg text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition whitespace-nowrap">
+      🎵 BGM・SE管理
+    </button>
+    <div id="saveStatus" class="ml-auto text-[11px] text-slate-500 hidden sm:flex items-center gap-1.5 whitespace-nowrap">
+      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>自動保存済み
+    </div>
+  </nav>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main class="flex-1 overflow-hidden relative">
+
+    <!-- 1. SCENARIO EDITOR VIEW -->
+    <section id="view-editor" class="tab-view h-full flex flex-col md:flex-row">
+      <aside class="w-full md:w-64 lg:w-72 bg-panel border-b md:border-b-0 md:border-r border-borderDark flex flex-col shrink-0 max-h-48 md:max-h-full">
+        <div class="p-3 border-b border-borderDark flex items-center justify-between">
+          <h2 class="text-xs font-semibold text-slate-300 tracking-wider uppercase">シーン一覧（D&D並替）</h2>
+          <button id="btnAddScene" class="px-2 py-1 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs transition">
+            ＋追加
+          </button>
+        </div>
+        <div id="sceneList" class="flex-1 overflow-y-auto p-2 space-y-1.5"></div>
+      </aside>
+
+      <div class="flex-1 flex flex-col bg-slatebg overflow-hidden">
+        <div class="px-4 py-2.5 bg-panel/50 border-b border-borderDark flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-xs text-slate-400 shrink-0">シーン名:</span>
+            <input id="currentSceneTitle" type="text" class="bg-slatebg border border-borderDark rounded-lg px-2.5 py-1 text-sm font-medium text-slate-100 focus:outline-none focus:border-cyan-400 w-48 sm:w-64" placeholder="シーン名を入力" />
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btnPlayFromScene" class="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-medium transition">
+              ▶ このシーンから再生
+            </button>
+            <button id="btnAddBlockTop" class="px-3 py-1.5 rounded-lg bg-panelHover hover:bg-slate-700 border border-borderDark text-slate-200 text-xs transition">
+              ＋ セリフ行を追加
+            </button>
+          </div>
+        </div>
+
+        <div id="blockList" class="flex-1 overflow-y-auto p-3 sm:p-5 space-y-3 select-text"></div>
+
+        <div class="p-3 border-t border-borderDark bg-panel/30 flex justify-center shrink-0">
+          <button id="btnAddBlockBottom" class="w-full max-w-md py-2 rounded-xl border border-dashed border-cyan-400/40 hover:border-cyan-400 bg-cyan-500/5 hover:bg-cyan-500/15 text-cyan-300 text-xs font-medium transition">
+            ＋ 新しいセリフ・ト書きブロックを追加
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. CHARACTERS & EXPRESSIONS VIEW -->
+    <section id="view-characters" class="tab-view hidden h-full overflow-y-auto p-4 sm:p-6 select-text">
+      <div class="max-w-5xl mx-auto space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-semibold text-slate-100">キャラクター・表情差分管理</h2>
+            <p class="text-xs text-slate-400 mt-0.5">キャラ名とテーマカラーを登録し、表情ごとの立ち絵を紐づけます。各表情カードから削除も可能です。</p>
+          </div>
+          <button id="btnAddChar" class="px-3.5 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-cyan-200 text-xs font-medium transition">
+            ＋ キャラクターを追加
+          </button>
+        </div>
+        <div id="characterList" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+      </div>
+    </section>
+
+    <!-- 3. BACKGROUNDS VIEW -->
+    <section id="view-backgrounds" class="tab-view hidden h-full overflow-y-auto p-4 sm:p-6 select-text">
+      <div class="max-w-5xl mx-auto space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-semibold text-slate-100">仮背景管理</h2>
+            <p class="text-xs text-slate-400 mt-0.5">シーンの背景に使用する画像をアップロード・削除できます（IndexedDB自動保存）。</p>
+          </div>
+          <button id="btnAddBg" class="px-3.5 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-cyan-200 text-xs font-medium transition">
+            ＋ 背景画像を追加
+          </button>
+        </div>
+        <div id="backgroundList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+    </section>
+
+    <!-- 4. AUDIO (BGM / SE) VIEW -->
+    <section id="view-audio" class="tab-view hidden h-full overflow-y-auto p-4 sm:p-6 select-text">
+      <div class="max-w-5xl mx-auto space-y-8">
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-semibold text-slate-100">BGM 管理（ループ再生用）</h2>
+              <p class="text-xs text-slate-400 mt-0.5">MP3 / WAV / OGG などの音声ファイルを登録・削除できます。</p>
+            </div>
+            <button id="btnAddBgm" class="px-3.5 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-cyan-200 text-xs font-medium transition">
+              ＋ BGM を追加
+            </button>
+          </div>
+          <div id="bgmList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+
+        <hr class="border-borderDark" />
+
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-semibold text-slate-100">SE（効果音）管理</h2>
+              <p class="text-xs text-slate-400 mt-0.5">セリフ表示時に1回だけ鳴らす効果音を登録・削除できます。</p>
+            </div>
+            <button id="btnAddSe" class="px-3.5 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-cyan-200 text-xs font-medium transition">
+              ＋ SE を追加
+            </button>
+          </div>
+          <div id="seList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== NOVEL PLAYER OVERLAY ==================== -->
+  <div id="playerOverlay" class="hidden fixed inset-0 z-50 bg-[#05080f] flex flex-col">
+    <div id="playerControls" class="h-12 bg-slatebg/90 backdrop-blur border-b border-borderDark/80 px-3 sm:px-5 flex flex-wrap items-center justify-between gap-2 z-30">
+      <div class="flex items-center gap-3 min-w-0">
+        <span id="playerSceneBadge" class="px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-xs font-medium truncate max-w-[180px] sm:max-w-[260px]"></span>
+        <span id="playerProgress" class="text-[11px] text-slate-400 whitespace-nowrap">1 / 1</span>
+      </div>
+      <div class="flex items-center gap-1.5 sm:gap-2.5 text-xs text-slate-300">
+        <button id="btnToggleTextMode" class="px-2.5 py-1 rounded-md bg-panelHover border border-borderDark hover:border-cyan-400/60 text-cyan-200 transition whitespace-nowrap">
+          表示: タイプライター
+        </button>
+        <label class="hidden md:flex items-center gap-1.5 whitespace-nowrap">
+          <span class="text-slate-400">速度</span>
+          <input id="playerSpeedSlider" type="range" min="10" max="100" value="40" class="w-16 accent-cyan-400" />
+        </label>
+        <label class="flex items-center gap-1 whitespace-nowrap">
+          <span class="text-slate-400 hidden sm:inline">文字</span>
+          <select id="playerFontSize" class="bg-panelHover border border-borderDark rounded-md px-1.5 py-0.5 text-slate-200 focus:outline-none">
+            <option value="16">小</option>
+            <option value="20" selected>中</option>
+            <option value="25">大</option>
+            <option value="30">特大</option>
+          </select>
+        </label>
+        <label class="hidden sm:flex items-center gap-1 whitespace-nowrap">
+          <span class="text-slate-400">BGM</span>
+          <input id="playerVolumeSlider" type="range" min="0" max="1" step="0.05" value="0.5" class="w-14 accent-cyan-400" />
+        </label>
+        <button id="btnTestShake" class="hidden lg:inline-block px-2 py-1 rounded-md bg-panelHover border border-borderDark hover:border-amber-400/60 text-amber-200 transition">振動テスト</button>
+        <button id="btnTestMask" class="hidden lg:inline-block px-2 py-1 rounded-md bg-panelHover border border-borderDark hover:border-rose-400/60 text-rose-200 transition">赤点滅</button>
+        <button id="btnPlayerPrev" title="戻る" class="px-2 py-1 rounded-md bg-panelHover border border-borderDark hover:bg-slate-700 transition">◀</button>
+        <button id="btnClosePlayer" class="px-2.5 py-1 rounded-md bg-rose-500/20 border border-rose-400/50 text-rose-200 hover:bg-rose-500/30 transition">✕ 閉じる</button>
+      </div>
+    </div>
+
+    <div id="playerStage" class="flex-1 relative overflow-hidden cursor-pointer flex items-end justify-center">
+      <div id="playerBgLayer" class="absolute inset-0 bg-cover bg-center transition-all duration-500 bg-[#070b14]"></div>
+      <div class="absolute inset-0 bg-gradient-to-t from-[#05080f]/85 via-transparent to-[#05080f]/30 pointer-events-none"></div>
+
+      <!-- 色マスク点滅オーバーレイ -->
+      <div id="playerColorMask" class="color-mask absolute inset-0 pointer-events-none opacity-0 z-10"></div>
+
+      <div class="absolute inset-0 pointer-events-none flex items-end justify-between px-4 sm:px-16 pb-20 sm:pb-24 z-10">
+        <div class="w-1/3 h-[75%] flex items-end justify-center">
+          <img id="spriteLeft" class="sprite-img max-h-full max-w-full object-contain opacity-0" alt="" />
+        </div>
+        <div class="w-1/3 h-[78%] flex items-end justify-center">
+          <img id="spriteCenter" class="sprite-img max-h-full max-w-full object-contain opacity-0" alt="" />
+        </div>
+        <div class="w-1/3 h-[75%] flex items-end justify-center">
+          <img id="spriteRight" class="sprite-img max-h-full max-w-full object-contain opacity-0" alt="" />
+        </div>
+      </div>
+
+      <div class="relative z-20 w-full max-w-5xl mx-auto px-3 sm:px-6 pb-4 sm:pb-7 pointer-events-none">
+        <div id="playerNamePlate" class="inline-flex items-center px-5 py-1.5 rounded-t-xl bg-panel/90 border border-b-0 border-cyan-400/50 text-sm sm:text-base font-bold tracking-wide shadow-lg backdrop-blur-md">
+          話者名
+        </div>
+        <div class="w-full min-h-[120px] sm:min-h-[145px] bg-[#0b101b]/88 border border-borderDark/90 rounded-b-2xl rounded-tr-2xl px-5 sm:px-8 py-4 sm:py-5 shadow-2xl backdrop-blur-md relative flex flex-col justify-between">
+          <p id="playerMessageText" class="text-slate-100 leading-relaxed whitespace-pre-wrap select-text" style="font-size: 20px;"></p>
+          <div class="flex justify-end items-center mt-2">
+            <span id="playerNextIndicator" class="text-cyan-300 text-xs font-medium animate-next hidden">▼ 次へ</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL DIALOG ==================== -->
+  <div id="modalOverlay" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modalBox" class="bg-panel border border-borderDark rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-4">
+      <h3 id="modalTitle" class="text-base font-semibold text-slate-100">確認</h3>
+      <div id="modalContent" class="text-sm text-slate-300 space-y-3"></div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="modalCancel" class="px-3.5 py-1.5 rounded-lg bg-panelHover hover:bg-slate-700 border border-borderDark text-slate-300 text-xs transition">キャンセル</button>
+        <button id="modalOk" class="px-3.5 py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/60 text-cyan-200 text-xs font-medium transition">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-xl bg-panel border border-cyan-400/60 text-cyan-100 text-xs shadow-2xl"></div>
+
+  <script>
+    const DB_NAME = 'OutsiderScenarioStudioDB';
+    const DB_VERSION = 1;
+    const STORE_PROJECTS = 'projects';
+    const PREF_KEY = 'outsider_studio_prefs_v1';
+    let db = null;
+    let dbAvailable = false;
+
+    function loadPrefs() {
+      try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); }
+      catch { return {}; }
+    }
+    function savePrefs(partial) {
+      try {
+        const cur = loadPrefs();
+        localStorage.setItem(PREF_KEY, JSON.stringify({ ...cur, ...partial }));
+      } catch {}
+    }
+
+    function openDB() {
+      return new Promise((resolve) => {
+        if (!('indexedDB' in window)) return resolve(null);
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains(STORE_PROJECTS)) {
+            database.createObjectStore(STORE_PROJECTS, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = (e) => { db = e.target.result; dbAvailable = true; resolve(db); };
+        req.onerror = () => { dbAvailable = false; resolve(null); };
+        req.onblocked = () => { dbAvailable = false; resolve(null); };
+      });
+    }
+    function dbGetAllProjects() {
+      return new Promise((resolve, reject) => {
+        if (!db || !dbAvailable) return resolve([]);
+        const tx = db.transaction(STORE_PROJECTS, 'readonly');
+        const req = tx.objectStore(STORE_PROJECTS).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    function dbPutProject(project) {
+      return new Promise((resolve, reject) => {
+        if (!db || !dbAvailable) return reject(new Error('IndexedDB unavailable'));
+        const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+        tx.objectStore(STORE_PROJECTS).put(project);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+      });
+    }
+    function dbDeleteProject(id) {
+      return new Promise((resolve, reject) => {
+        if (!db || !dbAvailable) return resolve();
+        const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+        tx.objectStore(STORE_PROJECTS).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    const uid = () => 'id_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.add('hidden'), 2600);
+    }
+    function setSaveStatus(mode) {
+      const el = document.getElementById('saveStatus');
+      if (!el) return;
+      if (mode === 'saving') {
+        el.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>保存中...';
+      } else if (mode === 'error') {
+        el.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>保存エラー（JSON書出推奨）';
+      } else {
+        el.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>自動保存済み';
+      }
+    }
+    function fileToDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+    }
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[m]);
+    }
+
+    function openModal({ title, htmlContent, okText = 'OK', cancelText = 'キャンセル', showCancel = true, onOk }) {
+      const overlay = document.getElementById('modalOverlay');
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalContent').innerHTML = htmlContent;
+      const btnOk = document.getElementById('modalOk');
+      const btnCancel = document.getElementById('modalCancel');
+      btnOk.textContent = okText;
+      btnCancel.textContent = cancelText;
+      btnCancel.classList.toggle('hidden', !showCancel);
+      overlay.classList.remove('hidden');
+
+      const close = () => {
+        overlay.classList.add('hidden');
+        btnOk.onclick = null;
+        btnCancel.onclick = null;
+      };
+      btnCancel.onclick = close;
+      btnOk.onclick = () => {
+        if (onOk && onOk() === false) return;
+        close();
+      };
+    }
+
+    function normalizeBlock(blk) {
+      return {
+        id: blk.id || uid(),
+        speakerId: blk.speakerId || 'narration',
+        expressionId: blk.expressionId || '',
+        position: blk.position || 'none',
+        text: blk.text || '',
+        bgId: blk.bgId || 'keep',
+        bgmId: blk.bgmId || 'keep',
+        seId: blk.seId || 'none',
+        shake: blk.shake || 'none',
+        maskColor: blk.maskColor || 'none',
+        maskCount: Number(blk.maskCount) || 2,
+        maskDur: Number(blk.maskDur) || 0.45
+      };
+    }
+
+    function createDefaultProject() {
+      const charYukine = { id: 'c_yukine', name: '雪音 美玲', color: '#38bdf8', expressions: [] };
+      const charKami = { id: 'c_kami', name: '神代 悠', color: '#818cf8', expressions: [] };
+      const charDaina = { id: 'c_daina', name: 'ダイナ', color: '#fb7185', expressions: [] };
+      return {
+        id: uid(),
+        name: 'OUTSIDER - 第1章 テスト',
+        updatedAt: Date.now(),
+        characters: [charYukine, charKami, charDaina],
+        backgrounds: [],
+        bgms: [],
+        ses: [],
+        scenes: [
+          {
+            id: 's_1',
+            title: '第1章：化け物（導入）',
+            blocks: [
+              normalizeBlock({ id: 'b_1', speakerId: 'narration', text: '――夕暮れの帰り道。見慣れたはずの大学からの通学路に、不穏な静寂が落ちていた。', bgId: 'black' }),
+              normalizeBlock({ id: 'b_2', speakerId: charKami.id, position: 'center', text: '美玲！逃げろ！', shake: 'weak' }),
+              normalizeBlock({ id: 'b_3', speakerId: charYukine.id, position: 'left', text: '先輩……！？ なんで、こんな――' }),
+              normalizeBlock({ id: 'b_4', speakerId: charDaina.id, position: 'right', text: '見つけた。芽は若いうちに摘んでおかなきゃね。', shake: 'strong', maskColor: 'red', maskCount: 2, maskDur: 0.4 })
+            ]
+          },
+          {
+            id: 's_2',
+            title: '第1章：決意',
+            blocks: [
+              normalizeBlock({ id: 'b_5', speakerId: 'narration', text: '冷たい床に伏せる神代を前に、雪音は震える拳を強く握りしめた。', bgId: 'black' }),
+              normalizeBlock({ id: 'b_6', speakerId: charYukine.id, position: 'center', text: '（助けたい……どんな手を使ってでも、先輩を。）' })
+            ]
+          }
+        ]
+      };
+    }
+
+    let projects = [];
+    let currentProjectId = null;
+    let currentSceneId = null;
+    let saveTimer = null;
+    let dirtyProject = null;
+
+    function getCurrentProject() { return projects.find(p => p.id === currentProjectId) || null; }
+    function getCurrentScene() {
+      const p = getCurrentProject();
+      if (!p) return null;
+      return p.scenes.find(s => s.id === currentSceneId) || p.scenes[0] || null;
+    }
+
+    async function flushSave(targetProject = null) {
+      const p = targetProject || dirtyProject || getCurrentProject();
+      if (!p) return;
+      p.updatedAt = Date.now();
+      savePrefs({ lastProjectId: p.id, lastSceneId: currentSceneId });
+      try {
+        await dbPutProject(p);
+        dirtyProject = null;
+        setSaveStatus('saved');
+      } catch (err) {
+        console.error(err);
+        setSaveStatus('error');
+        showToast('保存に失敗しました。JSON書き出しでバックアップしてください');
+      }
+    }
+
+    function scheduleSave() {
+      const p = getCurrentProject();
+      if (!p) return;
+      dirtyProject = p;
+      savePrefs({ lastProjectId: p.id, lastSceneId: currentSceneId });
+      setSaveStatus('saving');
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => { flushSave(p); }, 250);
+    }
+
+    function renderProjectSelect() {
+      const select = document.getElementById('projectSelect');
+      select.innerHTML = '';
+      projects.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name;
+        if (p.id === currentProjectId) opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    let dragSceneIndex = null;
+    function renderSceneList() {
+      const p = getCurrentProject();
+      const list = document.getElementById('sceneList');
+      list.innerHTML = '';
+      if (!p) return;
+      if (!p.scenes.find(s => s.id === currentSceneId) && p.scenes.length > 0) currentSceneId = p.scenes[0].id;
+
+      p.scenes.forEach((scene, idx) => {
+        const isActive = scene.id === currentSceneId;
+        const item = document.createElement('div');
+        item.draggable = true;
+        item.className = `group rounded-lg border p-2 cursor-pointer transition flex items-center justify-between gap-1 ${
+          isActive ? 'bg-cyan-500/15 border-cyan-400/60 text-cyan-100' : 'bg-slatebg/70 border-borderDark hover:border-slate-500 text-slate-300'
+        }`;
+        item.innerHTML = `
+          <div class="flex items-center gap-1.5 min-w-0 flex-1">
+            <span class="text-slate-500 cursor-grab text-xs">⋮⋮</span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium truncate">${escapeHtml(scene.title || '無題のシーン')}</div>
+              <div class="text-[10px] text-slate-400">${scene.blocks.length} 行</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-0.5 shrink-0 opacity-80 group-hover:opacity-100">
+            <button data-act="up" class="px-1 py-0.5 text-[10px] rounded hover:bg-slate-700">▲</button>
+            <button data-act="down" class="px-1 py-0.5 text-[10px] rounded hover:bg-slate-700">▼</button>
+            <button data-act="del" class="px-1 py-0.5 text-[10px] rounded hover:bg-rose-500/30 text-rose-300">✕</button>
+          </div>
+        `;
+        item.addEventListener('click', (e) => {
+          const act = e.target.dataset.act;
+          if (act === 'up') {
+            e.stopPropagation();
+            if (idx > 0) { [p.scenes[idx - 1], p.scenes[idx]] = [p.scenes[idx], p.scenes[idx - 1]]; scheduleSave(); renderSceneList(); }
+          } else if (act === 'down') {
+            e.stopPropagation();
+            if (idx < p.scenes.length - 1) { [p.scenes[idx + 1], p.scenes[idx]] = [p.scenes[idx], p.scenes[idx + 1]]; scheduleSave(); renderSceneList(); }
+          } else if (act === 'del') {
+            e.stopPropagation();
+            if (p.scenes.length <= 1) return showToast('最低1つのシーンが必要です');
+            openModal({
+              title: 'シーンを削除',
+              htmlContent: `「${escapeHtml(scene.title)}」を削除しますか？`,
+              okText: '削除',
+              onOk: () => {
+                p.scenes.splice(idx, 1);
+                if (currentSceneId === scene.id) currentSceneId = p.scenes[0]?.id || null;
+                scheduleSave(); renderAll();
+              }
+            });
+          } else {
+            currentSceneId = scene.id;
+            savePrefs({ lastSceneId: currentSceneId });
+            renderSceneList(); renderBlockList();
+          }
+        });
+        item.addEventListener('dragstart', () => { dragSceneIndex = idx; item.classList.add('dragging'); });
+        item.addEventListener('dragend', () => { item.classList.remove('dragging'); dragSceneIndex = null; });
+        item.addEventListener('dragover', (e) => { e.preventDefault(); item.classList.add('drag-over'); });
+        item.addEventListener('dragleave', () => item.classList.remove('drag-over'));
+        item.addEventListener('drop', (e) => {
+          e.preventDefault(); item.classList.remove('drag-over');
+          if (dragSceneIndex === null || dragSceneIndex === idx) return;
+          const moved = p.scenes.splice(dragSceneIndex, 1)[0];
+          p.scenes.splice(idx, 0, moved);
+          scheduleSave(); renderSceneList();
+        });
+        list.appendChild(item);
+      });
+    }
+
+    function renderBlockList() {
+      const p = getCurrentProject();
+      const scene = getCurrentScene();
+      const titleInput = document.getElementById('currentSceneTitle');
+      const list = document.getElementById('blockList');
+      list.innerHTML = '';
+      if (!p || !scene) return;
+      titleInput.value = scene.title;
+
+      if (scene.blocks.length === 0) {
+        list.innerHTML = '<div class="text-center text-slate-500 text-xs py-12">まだセリフがありません。「＋ 新しいセリフ・ト書きブロックを追加」を押してください。</div>';
+        return;
+      }
+
+      scene.blocks.forEach((rawBlk, idx) => {
+        const blk = normalizeBlock(rawBlk);
+        scene.blocks[idx] = blk;
+
+        const card = document.createElement('div');
+        card.className = 'bg-panel border border-borderDark rounded-xl p-3 sm:p-4 space-y-2.5 hover:border-slate-600 transition';
+        const charObj = p.characters.find(c => c.id === blk.speakerId);
+        const speakerColor = charObj ? charObj.color : '#64748b';
+
+        let speakerOpts = `<option value="narration" ${blk.speakerId === 'narration' ? 'selected' : ''}>ナレーション / ト書き</option>`;
+        p.characters.forEach(c => { speakerOpts += `<option value="${c.id}" ${blk.speakerId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`; });
+
+        let exprOpts = `<option value="">(標準/なし)</option>`;
+        if (charObj && charObj.expressions) {
+          charObj.expressions.forEach(ex => { exprOpts += `<option value="${ex.id}" ${blk.expressionId === ex.id ? 'selected' : ''}>${escapeHtml(ex.name)}</option>`; });
+        }
+
+        let bgOpts = `<option value="keep" ${blk.bgId === 'keep' ? 'selected' : ''}>背景: そのまま維持</option><option value="black" ${blk.bgId === 'black' ? 'selected' : ''}>背景: 暗転（黒）</option>`;
+        p.backgrounds.forEach(bg => { bgOpts += `<option value="${bg.id}" ${blk.bgId === bg.id ? 'selected' : ''}>背景: ${escapeHtml(bg.name)}</option>`; });
+
+        let bgmOpts = `<option value="keep" ${blk.bgmId === 'keep' ? 'selected' : ''}>BGM: そのまま維持</option><option value="stop" ${blk.bgmId === 'stop' ? 'selected' : ''}>BGM: 停止</option>`;
+        p.bgms.forEach(b => { bgmOpts += `<option value="${b.id}" ${blk.bgmId === b.id ? 'selected' : ''}>BGM: ${escapeHtml(b.name)}</option>`; });
+
+        let seOpts = `<option value="none" ${blk.seId === 'none' ? 'selected' : ''}>SE: なし</option>`;
+        p.ses.forEach(s => { seOpts += `<option value="${s.id}" ${blk.seId === s.id ? 'selected' : ''}>SE: ${escapeHtml(s.name)}</option>`; });
+
+        card.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="w-6 h-6 rounded-md bg-slatebg border border-borderDark flex items-center justify-center text-[11px] text-slate-400">${idx + 1}</span>
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${speakerColor}"></span>
+              <select data-field="speakerId" class="bg-slatebg border border-borderDark rounded-lg px-2 py-1 text-xs text-slate-100">${speakerOpts}</select>
+              <select data-field="expressionId" class="bg-slatebg border border-borderDark rounded-lg px-2 py-1 text-xs text-slate-200 ${blk.speakerId === 'narration' ? 'opacity-40 pointer-events-none' : ''}">${exprOpts}</select>
+              <select data-field="position" class="bg-slatebg border border-borderDark rounded-lg px-2 py-1 text-xs text-slate-200 ${blk.speakerId === 'narration' ? 'opacity-40 pointer-events-none' : ''}">
+                <option value="none" ${blk.position === 'none' ? 'selected' : ''}>立ち絵: 非表示</option>
+                <option value="left" ${blk.position === 'left' ? 'selected' : ''}>立ち絵: 左</option>
+                <option value="center" ${blk.position === 'center' ? 'selected' : ''}>立ち絵: 中央</option>
+                <option value="right" ${blk.position === 'right' ? 'selected' : ''}>立ち絵: 右</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1">
+              <button data-act="up" class="px-2 py-1 rounded bg-slatebg hover:bg-slate-700 border border-borderDark text-[10px] text-slate-300">▲</button>
+              <button data-act="down" class="px-2 py-1 rounded bg-slatebg hover:bg-slate-700 border border-borderDark text-[10px] text-slate-300">▼</button>
+              <button data-act="del" class="px-2 py-1 rounded bg-slatebg hover:bg-rose-500/20 border border-borderDark text-[10px] text-rose-300">削除</button>
+            </div>
+          </div>
+
+          <textarea data-field="text" rows="2" placeholder="セリフやト書きを入力..." class="w-full bg-slatebg border border-borderDark rounded-lg px-3 py-2 text-sm text-slate-100 leading-relaxed focus:outline-none focus:border-cyan-400 resize-y">${escapeHtml(blk.text)}</textarea>
+
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <select data-field="bgId" class="bg-slatebg/80 border border-borderDark rounded-md px-2 py-1 text-[11px] text-slate-300">${bgOpts}</select>
+            <select data-field="bgmId" class="bg-slatebg/80 border border-borderDark rounded-md px-2 py-1 text-[11px] text-slate-300">${bgmOpts}</select>
+            <select data-field="seId" class="bg-slatebg/80 border border-borderDark rounded-md px-2 py-1 text-[11px] text-slate-300">${seOpts}</select>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-borderDark/60 text-[11px] text-slate-300">
+            <label class="flex items-center gap-1">振動:
+              <select data-field="shake" class="bg-slatebg border border-borderDark rounded-md px-2 py-0.5 text-slate-200">
+                <option value="none" ${blk.shake === 'none' ? 'selected' : ''}>なし</option>
+                <option value="weak" ${blk.shake === 'weak' ? 'selected' : ''}>弱</option>
+                <option value="strong" ${blk.shake === 'strong' ? 'selected' : ''}>強</option>
+                <option value="horizontal" ${blk.shake === 'horizontal' ? 'selected' : ''}>横揺れ</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-1">色マスク点滅:
+              <select data-field="maskColor" class="bg-slatebg border border-borderDark rounded-md px-2 py-0.5 text-slate-200">
+                <option value="none" ${blk.maskColor === 'none' ? 'selected' : ''}>なし</option>
+                <option value="red" ${blk.maskColor === 'red' ? 'selected' : ''}>赤</option>
+                <option value="white" ${blk.maskColor === 'white' ? 'selected' : ''}>白</option>
+                <option value="black" ${blk.maskColor === 'black' ? 'selected' : ''}>黒</option>
+                <option value="purple" ${blk.maskColor === 'purple' ? 'selected' : ''}>紫</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-1">回数:
+              <input type="number" data-field="maskCount" min="1" max="10" value="${blk.maskCount}" class="w-12 bg-slatebg border border-borderDark rounded-md px-1.5 py-0.5 text-slate-200" />
+            </label>
+            <label class="flex items-center gap-1">秒:
+              <input type="number" data-field="maskDur" step="0.05" min="0.1" max="3" value="${blk.maskDur}" class="w-16 bg-slatebg border border-borderDark rounded-md px-1.5 py-0.5 text-slate-200" />
+            </label>
+          </div>
+        `;
+
+        card.querySelectorAll('[data-field]').forEach(el => {
+          const field = el.dataset.field;
+          const evt = field === 'text' ? 'input' : 'change';
+          el.addEventListener(evt, (e) => {
+            blk[field] = (field === 'maskCount' || field === 'maskDur') ? Number(e.target.value) : e.target.value;
+            if (field === 'speakerId') { blk.expressionId = ''; renderBlockList(); }
+            scheduleSave();
+          });
+        });
+        card.querySelector('[data-act="up"]').addEventListener('click', () => {
+          if (idx > 0) { [scene.blocks[idx - 1], scene.blocks[idx]] = [scene.blocks[idx], scene.blocks[idx - 1]]; scheduleSave(); renderBlockList(); }
+        });
+        card.querySelector('[data-act="down"]').addEventListener('click', () => {
+          if (idx < scene.blocks.length - 1) { [scene.blocks[idx + 1], scene.blocks[idx]] = [scene.blocks[idx], scene.blocks[idx + 1]]; scheduleSave(); renderBlockList(); }
+        });
+        card.querySelector('[data-act="del"]').addEventListener('click', () => {
+          scene.blocks.splice(idx, 1); scheduleSave(); renderSceneList(); renderBlockList();
+        });
+        list.appendChild(card);
+      });
+    }
+
+    function renderCharacters() {
+      const p = getCurrentProject();
+      const container = document.getElementById('characterList');
+      container.innerHTML = '';
+      if (!p) return;
+
+      p.characters.forEach((char, idx) => {
+        const card = document.createElement('div');
+        card.className = 'bg-panel border border-borderDark rounded-xl p-4 space-y-4';
+
+        let exprHtml = '';
+        (char.expressions || []).forEach((ex, exIdx) => {
+          exprHtml += `
+            <div class="relative group bg-slatebg border border-borderDark rounded-lg p-1.5 flex flex-col items-center">
+              <div class="w-full h-24 rounded bg-[#070b14] flex items-center justify-center overflow-hidden">
+                <img src="${ex.dataUrl}" alt="${escapeHtml(ex.name)}" class="max-h-full max-w-full object-contain" />
+              </div>
+              <span class="text-[11px] text-slate-300 mt-1 truncate max-w-full">${escapeHtml(ex.name)}</span>
+              <button data-del-expr="${exIdx}" title="表情を削除" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600/90 text-white text-[10px] opacity-80 group-hover:opacity-100 transition">✕</button>
+            </div>
+          `;
+        });
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 flex-1 min-w-0">
+              <input type="color" data-char-color value="${char.color}" class="w-8 h-8 rounded cursor-pointer bg-transparent border-0 shrink-0" />
+              <input type="text" data-char-name value="${escapeHtml(char.name)}" class="bg-slatebg border border-borderDark rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-100 flex-1 min-w-0" />
+            </div>
+            <button data-del-char class="px-2.5 py-1 rounded-lg bg-slatebg hover:bg-rose-500/20 border border-borderDark text-rose-300 text-xs transition shrink-0">削除</button>
+          </div>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-slate-400">表情差分立ち絵 (${(char.expressions || []).length})</span>
+              <button data-add-expr class="px-2.5 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs transition">＋ 表情画像を追加</button>
+            </div>
+            <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">
+              ${exprHtml || '<div class="col-span-full text-[11px] text-slate-500 py-4 text-center border border-dashed border-borderDark rounded-lg">立ち絵画像がまだありません</div>'}
+            </div>
+          </div>
+        `;
+
+        card.querySelector('[data-char-color]').addEventListener('input', (e) => { char.color = e.target.value; scheduleSave(); renderBlockList(); });
+        card.querySelector('[data-char-name]').addEventListener('input', (e) => { char.name = e.target.value; scheduleSave(); renderBlockList(); });
+        card.querySelector('[data-del-char]').addEventListener('click', () => {
+          openModal({
+            title: 'キャラクターを削除',
+            htmlContent: `「${escapeHtml(char.name)}」を削除しますか？`,
+            okText: '削除',
+            onOk: () => {
+              p.scenes.forEach(sc => sc.blocks.forEach(b => {
+                if (b.speakerId === char.id) { b.speakerId = 'narration'; b.expressionId = ''; b.position = 'none'; }
+              }));
+              p.characters.splice(idx, 1);
+              scheduleSave(); renderAll();
+            }
+          });
+        });
+        card.querySelector('[data-add-expr]').addEventListener('click', () => {
+          openModal({
+            title: `表情立ち絵を追加（${escapeHtml(char.name)}）`,
+            htmlContent: `
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">表情名（例：通常、笑顔、焦り）</label>
+                  <input id="modalExprName" type="text" value="通常" class="w-full bg-slatebg border border-borderDark rounded-lg px-3 py-1.5 text-sm text-slate-100" />
+                </div>
+                <div>
+                  <label class="block text-xs text-slate-400 mb-1">画像ファイル（PNG / JPG / WebP）</label>
+                  <input id="modalExprFile" type="file" accept="image/*" class="w-full text-xs text-slate-300" />
+                </div>
+              </div>
+            `,
+            okText: '登録',
+            onOk: () => {
+              const name = document.getElementById('modalExprName').value.trim() || '表情';
+              const file = document.getElementById('modalExprFile').files[0];
+              if (!file) { showToast('画像ファイルを選択してください'); return false; }
+              fileToDataURL(file).then(dataUrl => {
+                char.expressions = char.expressions || [];
+                char.expressions.push({ id: uid(), name, dataUrl });
+                scheduleSave(); renderCharacters(); renderBlockList();
+                showToast(`「${name}」を登録しました`);
+              });
+            }
+          });
+        });
+        card.querySelectorAll('[data-del-expr]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const exIdx = Number(btn.dataset.delExpr);
+            const removed = char.expressions[exIdx];
+            if (!removed) return;
+            p.scenes.forEach(sc => sc.blocks.forEach(b => {
+              if (b.speakerId === char.id && b.expressionId === removed.id) b.expressionId = '';
+            }));
+            char.expressions.splice(exIdx, 1);
+            scheduleSave(); renderCharacters(); renderBlockList();
+            showToast(`表情「${removed.name}」を削除しました`);
+          });
+        });
+        container.appendChild(card);
+      });
+    }
+
+    function renderBackgrounds() {
+      const p = getCurrentProject();
+      const container = document.getElementById('backgroundList');
+      container.innerHTML = '';
+      if (!p) return;
+      if (p.backgrounds.length === 0) {
+        container.innerHTML = '<div class="col-span-full text-center text-slate-500 text-xs py-12 border border-dashed border-borderDark rounded-xl">仮背景画像がまだ登録されていません。</div>';
+        return;
+      }
+      p.backgrounds.forEach((bg, idx) => {
+        const card = document.createElement('div');
+        card.className = 'bg-panel border border-borderDark rounded-xl overflow-hidden flex flex-col';
+        card.innerHTML = `
+          <div class="h-36 bg-[#070b14] overflow-hidden"><img src="${bg.dataUrl}" alt="${escapeHtml(bg.name)}" class="w-full h-full object-cover" /></div>
+          <div class="p-3 flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-slate-200 truncate">${escapeHtml(bg.name)}</span>
+            <button data-del-bg class="px-2 py-1 rounded bg-slatebg hover:bg-rose-500/20 border border-borderDark text-rose-300 text-[11px] shrink-0">削除</button>
+          </div>
+        `;
+        card.querySelector('[data-del-bg]').addEventListener('click', () => {
+          p.scenes.forEach(sc => sc.blocks.forEach(b => { if (b.bgId === bg.id) b.bgId = 'keep'; }));
+          p.backgrounds.splice(idx, 1);
+          scheduleSave(); renderBackgrounds(); renderBlockList();
+          showToast(`背景「${bg.name}」を削除しました`);
+        });
+        container.appendChild(card);
+      });
+    }
+
+    const bgmAudio = new Audio();
+    bgmAudio.loop = true;
+    const seAudio = new Audio();
+    let currentPlayingBgmId = null;
+
+    function renderAudio() {
+      const p = getCurrentProject();
+      const bgmList = document.getElementById('bgmList');
+      const seList = document.getElementById('seList');
+      bgmList.innerHTML = ''; seList.innerHTML = '';
+      if (!p) return;
+
+      const renderList = (items, container, label, isBgm) => {
+        if (items.length === 0) {
+          container.innerHTML = `<div class="col-span-full text-center text-slate-500 text-xs py-8 border border-dashed border-borderDark rounded-xl">${label}がまだ登録されていません。</div>`;
+          return;
+        }
+        items.forEach((item, idx) => {
+          const card = document.createElement('div');
+          card.className = 'bg-panel border border-borderDark rounded-xl p-3 space-y-2';
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-slate-200 truncate">${escapeHtml(item.name)}</span>
+              <button data-del class="px-2 py-0.5 rounded bg-slatebg hover:bg-rose-500/20 border border-borderDark text-rose-300 text-[11px]">削除</button>
+            </div>
+            <audio controls src="${item.dataUrl}" class="w-full h-8"></audio>
+          `;
+          card.querySelector('[data-del]').addEventListener('click', () => {
+            if (isBgm) {
+              if (currentPlayingBgmId === item.id || bgmAudio.src === item.dataUrl) {
+                bgmAudio.pause(); bgmAudio.removeAttribute('src'); currentPlayingBgmId = null;
+              }
+              p.scenes.forEach(sc => sc.blocks.forEach(b => { if (b.bgmId === item.id) b.bgmId = 'keep'; }));
+            } else {
+              if (seAudio.src === item.dataUrl) { seAudio.pause(); seAudio.removeAttribute('src'); }
+              p.scenes.forEach(sc => sc.blocks.forEach(b => { if (b.seId === item.id) b.seId = 'none'; }));
+            }
+            items.splice(idx, 1);
+            scheduleSave(); renderAudio(); renderBlockList();
+            showToast(`${label}「${item.name}」を削除しました`);
+          });
+          container.appendChild(card);
+        });
+      };
+
+      renderList(p.bgms, bgmList, 'BGM', true);
+      renderList(p.ses, seList, 'SE', false);
+    }
+
+    function renderAll() {
+      renderProjectSelect(); renderSceneList(); renderBlockList(); renderCharacters(); renderBackgrounds(); renderAudio();
+    }
+
+    /* ==================== PLAYER ENGINE ==================== */
+    let playQueue = [];
+    let playIdx = 0;
+    let isTypewriter = true;
+    let typingTimer = null;
+    let isTyping = false;
+    let currentFullText = '';
+
+    const stageEl = document.getElementById('playerStage');
+    const maskEl = document.getElementById('playerColorMask');
+
+    function clearShake() { stageEl.classList.remove('shake-weak', 'shake-strong', 'shake-horizontal'); }
+    function clearColorMask() { maskEl.classList.remove('flashing'); maskEl.style.opacity = '0'; maskEl.style.background = 'transparent'; }
+    stageEl.addEventListener('animationend', (e) => { if (e.target === stageEl) clearShake(); });
+    maskEl.addEventListener('animationend', () => { clearColorMask(); });
+
+    function triggerShake(mode) {
+      clearShake();
+      if (!mode || mode === 'none') return;
+      void stageEl.offsetWidth;
+      if (mode === 'weak') stageEl.classList.add('shake-weak');
+      if (mode === 'strong') stageEl.classList.add('shake-strong');
+      if (mode === 'horizontal') stageEl.classList.add('shake-horizontal');
+    }
+
+    function triggerColorMask(color, count = 2, dur = 0.45) {
+      clearColorMask();
+      const map = {
+        red: 'rgba(220, 38, 68, 0.85)',
+        white: 'rgba(255, 255, 255, 0.92)',
+        black: 'rgba(0, 0, 0, 0.95)',
+        purple: 'rgba(148, 64, 224, 0.82)'
+      };
+      if (!color || color === 'none' || !map[color]) return;
+      void maskEl.offsetWidth;
+      maskEl.style.background = map[color];
+      maskEl.style.setProperty('--mask-alpha', '0.75');
+      maskEl.style.setProperty('--mask-count', String(Math.max(1, Number(count) || 1)));
+      maskEl.style.setProperty('--mask-dur', `${Math.max(0.1, Number(dur) || 0.45)}s`);
+      maskEl.classList.add('flashing');
+    }
+
+    function startPlayer(fromSceneId = null) {
+      const p = getCurrentProject();
+      if (!p) return;
+      playQueue = [];
+      let started = !fromSceneId;
+      p.scenes.forEach(scene => {
+        if (scene.id === fromSceneId) started = true;
+        if (started) scene.blocks.forEach(blk => playQueue.push({ sceneTitle: scene.title, block: normalizeBlock(blk) }));
+      });
+      if (playQueue.length === 0) return showToast('再生するセリフがありません');
+      playIdx = 0; currentPlayingBgmId = null;
+      clearShake(); clearColorMask();
+      document.getElementById('playerBgLayer').style.backgroundImage = '';
+      document.getElementById('spriteLeft').style.opacity = '0';
+      document.getElementById('spriteCenter').style.opacity = '0';
+      document.getElementById('spriteRight').style.opacity = '0';
+      bgmAudio.volume = Number(document.getElementById('playerVolumeSlider').value);
+      document.getElementById('playerOverlay').classList.remove('hidden');
+      renderPlayerStep();
+    }
+
+    function closePlayer() {
+      clearInterval(typingTimer); clearShake(); clearColorMask();
+      bgmAudio.pause(); bgmAudio.currentTime = 0; seAudio.pause();
+      currentPlayingBgmId = null;
+      document.getElementById('playerOverlay').classList.add('hidden');
+    }
+
+    function renderPlayerStep() {
+      const p = getCurrentProject();
+      const entry = playQueue[playIdx];
+      if (!entry || !p) return closePlayer();
+      const { sceneTitle, block } = entry;
+      document.getElementById('playerSceneBadge').textContent = sceneTitle;
+      document.getElementById('playerProgress').textContent = `${playIdx + 1} / ${playQueue.length}`;
+
+      clearShake(); clearColorMask();
+
+      const bgLayer = document.getElementById('playerBgLayer');
+      if (block.bgId === 'black') {
+        bgLayer.style.backgroundImage = ''; bgLayer.style.backgroundColor = '#05080f';
+      } else if (block.bgId && block.bgId !== 'keep') {
+        const bgObj = p.backgrounds.find(b => b.id === block.bgId);
+        if (bgObj) bgLayer.style.backgroundImage = `url(${bgObj.dataUrl})`;
+      }
+
+      if (block.bgmId === 'stop') {
+        bgmAudio.pause(); currentPlayingBgmId = null;
+      } else if (block.bgmId && block.bgmId !== 'keep' && block.bgmId !== currentPlayingBgmId) {
+        const bgmObj = p.bgms.find(b => b.id === block.bgmId);
+        if (bgmObj) { bgmAudio.src = bgmObj.dataUrl; bgmAudio.play().catch(() => {}); currentPlayingBgmId = bgmObj.id; }
+      }
+
+      if (block.seId && block.seId !== 'none') {
+        const seObj = p.ses.find(s => s.id === block.seId);
+        if (seObj) {
+          seAudio.src = seObj.dataUrl;
+          seAudio.volume = Math.min(1, Number(document.getElementById('playerVolumeSlider').value) + 0.1);
+          seAudio.play().catch(() => {});
+        }
+      }
+
+      const namePlate = document.getElementById('playerNamePlate');
+      const sLeft = document.getElementById('spriteLeft');
+      const sCenter = document.getElementById('spriteCenter');
+      const sRight = document.getElementById('spriteRight');
+      sLeft.style.opacity = '0'; sCenter.style.opacity = '0'; sRight.style.opacity = '0';
+
+      if (block.speakerId === 'narration') {
+        namePlate.style.visibility = 'hidden';
+      } else {
+        const charObj = p.characters.find(c => c.id === block.speakerId);
+        namePlate.style.visibility = 'visible';
+        namePlate.textContent = charObj ? charObj.name : '不明';
+        namePlate.style.color = '#f8fafc';
+        namePlate.style.borderColor = charObj ? charObj.color : '#38bdf8';
+        namePlate.style.backgroundColor = charObj ? charObj.color + '33' : 'rgba(18,25,39,0.9)';
+
+        if (charObj && block.position !== 'none') {
+          let imgUrl = '';
+          if (block.expressionId) {
+            const ex = (charObj.expressions || []).find(e => e.id === block.expressionId);
+            if (ex) imgUrl = ex.dataUrl;
+          } else if (charObj.expressions && charObj.expressions.length > 0) {
+            imgUrl = charObj.expressions[0].dataUrl;
+          }
+          if (imgUrl) {
+            const target = block.position === 'left' ? sLeft : block.position === 'right' ? sRight : sCenter;
+            target.src = imgUrl; target.style.opacity = '1';
+          }
+        }
+      }
+
+      if (block.shake && block.shake !== 'none') triggerShake(block.shake);
+      if (block.maskColor && block.maskColor !== 'none') triggerColorMask(block.maskColor, block.maskCount, block.maskDur);
+
+      currentFullText = block.text || '';
+      const msgEl = document.getElementById('playerMessageText');
+      const nextInd = document.getElementById('playerNextIndicator');
+      clearInterval(typingTimer); nextInd.classList.add('hidden');
+
+      if (!isTypewriter || currentFullText.length === 0) {
+        msgEl.textContent = currentFullText; isTyping = false; nextInd.classList.remove('hidden');
+      } else {
+        isTyping = true; msgEl.textContent = '';
+        let i = 0;
+        const speedVal = Number(document.getElementById('playerSpeedSlider').value);
+        const intervalMs = Math.max(12, 115 - speedVal);
+        typingTimer = setInterval(() => {
+          i++; msgEl.textContent = currentFullText.slice(0, i);
+          if (i >= currentFullText.length) { clearInterval(typingTimer); isTyping = false; nextInd.classList.remove('hidden'); }
+        }, intervalMs);
+      }
+    }
+
+    function advancePlayer() {
+      if (isTyping) {
+        clearInterval(typingTimer);
+        document.getElementById('playerMessageText').textContent = currentFullText;
+        document.getElementById('playerNextIndicator').classList.remove('hidden');
+        isTyping = false; return;
+      }
+      if (playIdx < playQueue.length - 1) { playIdx++; renderPlayerStep(); }
+      else { showToast('再生が終了しました'); closePlayer(); }
+    }
+
+    /* ==================== INIT ==================== */
+    window.addEventListener('DOMContentLoaded', async () => {
+      await openDB();
+      if (!dbAvailable) {
+        setSaveStatus('error');
+        showToast('ブラウザの保存領域が制限されています（Googleサイト埋め込み時は別タブ/URL公開を推奨）');
+      }
+
+      projects = await dbGetAllProjects();
+      if (projects.length === 0) {
+        const def = createDefaultProject();
+        try { await dbPutProject(def); } catch {}
+        projects = [def];
+      } else {
+        projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      }
+
+      const prefs = loadPrefs();
+      const restoredProj = projects.find(p => p.id === prefs.lastProjectId) || projects[0];
+      currentProjectId = restoredProj.id;
+      currentSceneId = restoredProj.scenes.find(s => s.id === prefs.lastSceneId)?.id || restoredProj.scenes[0]?.id || null;
+      renderAll();
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushSave();
+      });
+      window.addEventListener('beforeunload', () => {
+        if (dirtyProject) flushSave(dirtyProject);
+      });
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tab = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach(b => { b.classList.remove('border-cyan-400', 'text-cyan-200', 'bg-panel/60'); b.classList.add('border-transparent', 'text-slate-400'); });
+          btn.classList.add('border-cyan-400', 'text-cyan-200', 'bg-panel/60'); btn.classList.remove('border-transparent', 'text-slate-400');
+          document.querySelectorAll('.tab-view').forEach(v => v.classList.add('hidden'));
+          document.getElementById(`view-${tab}`).classList.remove('hidden');
+        });
+      });
+
+      document.getElementById('projectSelect').addEventListener('change', (e) => {
+        flushSave();
+        currentProjectId = e.target.value;
+        const p = getCurrentProject();
+        currentSceneId = p?.scenes[0]?.id || null;
+        savePrefs({ lastProjectId: currentProjectId, lastSceneId: currentSceneId });
+        renderAll();
+      });
+
+      document.getElementById('btnNewProject').addEventListener('click', () => {
+        openModal({
+          title: '新規プロジェクト作成',
+          htmlContent: `<input id="newProjName" type="text" placeholder="例：OUTSIDER - 第2章" class="w-full bg-slatebg border border-borderDark rounded-lg px-3 py-2 text-sm text-slate-100" />`,
+          okText: '作成',
+          onOk: async () => {
+            const name = document.getElementById('newProjName').value.trim();
+            if (!name) return false;
+            const np = { id: uid(), name, updatedAt: Date.now(), characters: [], backgrounds: [], bgms: [], ses: [], scenes: [{ id: uid(), title: 'シーン1', blocks: [] }] };
+            try { await dbPutProject(np); } catch {}
+            projects.unshift(np); currentProjectId = np.id; currentSceneId = np.scenes[0].id;
+            savePrefs({ lastProjectId: currentProjectId, lastSceneId: currentSceneId });
+            renderAll(); showToast(`「${name}」を作成しました`);
+          }
+        });
+      });
+
+      document.getElementById('btnRenameProject').addEventListener('click', () => {
+        const p = getCurrentProject(); if (!p) return;
+        openModal({
+          title: 'プロジェクト名の変更',
+          htmlContent: `<input id="renProjName" type="text" value="${escapeHtml(p.name)}" class="w-full bg-slatebg border border-borderDark rounded-lg px-3 py-2 text-sm text-slate-100" />`,
+          okText: '変更',
+          onOk: () => { const name = document.getElementById('renProjName').value.trim(); if (!name) return false; p.name = name; scheduleSave(); renderProjectSelect(); }
+        });
+      });
+
+      document.getElementById('btnDeleteProject').addEventListener('click', () => {
+        if (projects.length <= 1) return showToast('最低1つのプロジェクトが必要です');
+        const p = getCurrentProject();
+        openModal({
+          title: 'プロジェクト削除',
+          htmlContent: `「${escapeHtml(p.name)}」を完全に削除しますか？`,
+          okText: '削除',
+          onOk: async () => {
+            await dbDeleteProject(p.id);
+            projects = projects.filter(item => item.id !== p.id);
+            currentProjectId = projects[0].id; currentSceneId = projects[0].scenes[0]?.id || null;
+            savePrefs({ lastProjectId: currentProjectId, lastSceneId: currentSceneId });
+            renderAll(); showToast('プロジェクトを削除しました');
+          }
+        });
+      });
+
+      const expBtn = document.getElementById('btnMenuExport');
+      const expDrop = document.getElementById('exportDropdown');
+      expBtn.addEventListener('click', (e) => { e.stopPropagation(); expDrop.classList.toggle('hidden'); });
+      document.addEventListener('click', () => expDrop.classList.add('hidden'));
+
+      document.getElementById('btnExportJSON').addEventListener('click', async () => {
+        await flushSave();
+        const p = getCurrentProject(); if (!p) return;
+        const blob = new Blob([JSON.stringify(p)], { type: 'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${p.name}.json`; a.click();
+        showToast('JSONファイルを書き出しました');
+      });
+
+      document.getElementById('btnImportJSON').addEventListener('click', () => document.getElementById('importJsonInput').click());
+      document.getElementById('importJsonInput').addEventListener('change', async (e) => {
+        const file = e.target.files[0]; if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          if (!Array.isArray(data.scenes)) throw new Error('Invalid');
+          data.id = uid(); data.updatedAt = Date.now();
+          await dbPutProject(data); projects.unshift(data); currentProjectId = data.id; currentSceneId = data.scenes[0]?.id || null;
+          savePrefs({ lastProjectId: currentProjectId, lastSceneId: currentSceneId });
+          renderAll(); showToast(`「${data.name}」を読み込みました`);
+        } catch { showToast('JSONの読み込みに失敗しました'); }
+        e.target.value = '';
+      });
+
+      document.getElementById('btnExportTXT').addEventListener('click', () => {
+        const p = getCurrentProject(); if (!p) return;
+        const lines = [`# ${p.name}`, ''];
+        p.scenes.forEach((s, sIdx) => {
+          lines.push(`=== [${sIdx + 1}] ${s.title} ===`);
+          s.blocks.forEach(raw => {
+            const b = normalizeBlock(raw);
+            const fx = [b.shake !== 'none' ? `振動:${b.shake}` : '', b.maskColor !== 'none' ? `点滅:${b.maskColor}(${b.maskCount}回/${b.maskDur}s)` : ''].filter(Boolean).join('/');
+            const prefix = fx ? `(${fx}) ` : '';
+            if (b.speakerId === 'narration') lines.push(`${prefix}${b.text}`);
+            else {
+              const c = p.characters.find(x => x.id === b.speakerId);
+              lines.push(`${prefix}${c ? c.name : '不明'}：「${b.text}」`);
+            }
+          });
+          lines.push('');
+        });
+        const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${p.name}.txt`; a.click();
+        showToast('テキストファイルを書き出しました');
+      });
+
+      document.getElementById('btnAddScene').addEventListener('click', () => {
+        const p = getCurrentProject(); if (!p) return;
+        const ns = { id: uid(), title: `シーン ${p.scenes.length + 1}`, blocks: [] };
+        p.scenes.push(ns); currentSceneId = ns.id; scheduleSave(); renderSceneList(); renderBlockList();
+      });
+
+      document.getElementById('currentSceneTitle').addEventListener('input', (e) => {
+        const s = getCurrentScene(); if (!s) return;
+        s.title = e.target.value; scheduleSave(); renderSceneList();
+      });
+
+      const addBlock = () => {
+        const s = getCurrentScene(); if (!s) return;
+        s.blocks.push(normalizeBlock({})); scheduleSave(); renderSceneList(); renderBlockList();
+      };
+      document.getElementById('btnAddBlockTop').addEventListener('click', addBlock);
+      document.getElementById('btnAddBlockBottom').addEventListener('click', addBlock);
+
+      document.getElementById('btnAddChar').addEventListener('click', () => {
+        const p = getCurrentProject(); if (!p) return;
+        p.characters.push({ id: uid(), name: '新規キャラ', color: '#38bdf8', expressions: [] });
+        scheduleSave(); renderCharacters(); renderBlockList();
+      });
+
+      document.getElementById('btnAddBg').addEventListener('click', () => {
+        const p = getCurrentProject(); if (!p) return;
+        openModal({
+          title: '仮背景画像を追加',
+          htmlContent: `<div class="space-y-3"><input id="modalBgName" type="text" placeholder="例：大学帰り道（夕方）" class="w-full bg-slatebg border border-borderDark rounded-lg px-3 py-1.5 text-sm text-slate-100" /><input id="modalBgFile" type="file" accept="image/*" class="w-full text-xs text-slate-300" /></div>`,
+          okText: '登録',
+          onOk: () => {
+            const name = document.getElementById('modalBgName').value.trim() || '背景';
+            const file = document.getElementById('modalBgFile').files[0];
+            if (!file) { showToast('画像を選択してください'); return false; }
+            fileToDataURL(file).then(dataUrl => { p.backgrounds.push({ id: uid(), name, dataUrl }); scheduleSave(); renderBackgrounds(); renderBlockList(); showToast('背景を追加しました'); });
+          }
+        });
+      });
+
+      const openAudioModal = (type) => {
+        const p = getCurrentProject(); if (!p) return;
+        const label = type === 'bgm' ? 'BGM' : 'SE';
+        openModal({
+          title: `${label} 音声を追加`,
+          htmlContent: `<div class="space-y-3"><input id="modalAudioName" type="text" placeholder="例：タイトル曲 / 足音" class="w-full bg-slatebg border border-borderDark rounded-lg px-3 py-1.5 text-sm text-slate-100" /><input id="modalAudioFile" type="file" accept="audio/*" class="w-full text-xs text-slate-300" /></div>`,
+          okText: '登録',
+          onOk: () => {
+            const name = document.getElementById('modalAudioName').value.trim() || label;
+            const file = document.getElementById('modalAudioFile').files[0];
+            if (!file) { showToast('音声ファイルを選択してください'); return false; }
+            fileToDataURL(file).then(dataUrl => { (type === 'bgm' ? p.bgms : p.ses).push({ id: uid(), name, dataUrl }); scheduleSave(); renderAudio(); renderBlockList(); showToast(`${label}を追加しました`); });
+          }
+        });
+      };
+      document.getElementById('btnAddBgm').addEventListener('click', () => openAudioModal('bgm'));
+      document.getElementById('btnAddSe').addEventListener('click', () => openAudioModal('se'));
+
+      document.getElementById('btnPlayAll').addEventListener('click', () => startPlayer(null));
+      document.getElementById('btnPlayFromScene').addEventListener('click', () => startPlayer(currentSceneId));
+      document.getElementById('btnClosePlayer').addEventListener('click', closePlayer);
+      document.getElementById('playerStage').addEventListener('click', advancePlayer);
+      document.getElementById('btnTestShake').addEventListener('click', (e) => { e.stopPropagation(); triggerShake('strong'); });
+      document.getElementById('btnTestMask').addEventListener('click', (e) => { e.stopPropagation(); triggerColorMask('red', 2, 0.4); });
+      document.getElementById('btnPlayerPrev').addEventListener('click', () => { if (playIdx > 0) { playIdx--; renderPlayerStep(); } });
+      document.getElementById('btnToggleTextMode').addEventListener('click', (e) => {
+        isTypewriter = !isTypewriter;
+        e.target.textContent = isTypewriter ? '表示: タイプライター' : '表示: 一括表示';
+        if (!isTypewriter && isTyping) {
+          clearInterval(typingTimer);
+          document.getElementById('playerMessageText').textContent = currentFullText;
+          document.getElementById('playerNextIndicator').classList.remove('hidden');
+          isTyping = false;
+        }
+      });
+      document.getElementById('playerFontSize').addEventListener('change', (e) => { document.getElementById('playerMessageText').style.fontSize = `${e.target.value}px`; });
+      document.getElementById('playerVolumeSlider').addEventListener('input', (e) => { bgmAudio.volume = Number(e.target.value); });
+
+      document.addEventListener('keydown', (e) => {
+        const overlay = document.getElementById('playerOverlay');
+        if (overlay.classList.contains('hidden')) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); advancePlayer(); }
+        else if (e.key === 'Escape') closePlayer();
+        else if (e.key === 'ArrowLeft' && playIdx > 0) { playIdx--; renderPlayerStep(); }
+      });
+    });
+  </script>
+</body>
+</html>

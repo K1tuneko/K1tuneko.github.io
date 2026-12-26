@@ -903,6 +903,11 @@
     const seAudio = new Audio();
     let currentPlayingBgmId = null;
 
+    function stopSe() {
+      seAudio.pause();
+      seAudio.currentTime = 0;
+    }
+
     function renderAudio() {
       const p = getCurrentProject();
       const bgmList = document.getElementById('bgmList');
@@ -932,7 +937,7 @@
               }
               p.scenes.forEach(sc => sc.blocks.forEach(b => { if (b.bgmId === item.id) b.bgmId = 'keep'; }));
             } else {
-              if (seAudio.src === item.dataUrl) { seAudio.pause(); seAudio.removeAttribute('src'); }
+              if (seAudio.src === item.dataUrl) { stopSe(); seAudio.removeAttribute('src'); }
               p.scenes.forEach(sc => sc.blocks.forEach(b => { if (b.seId === item.id) b.seId = 'none'; }));
             }
             items.splice(idx, 1);
@@ -1004,7 +1009,7 @@
       });
       if (playQueue.length === 0) return showToast('再生するセリフがありません');
       playIdx = 0; currentPlayingBgmId = null;
-      clearShake(); clearColorMask();
+      clearShake(); clearColorMask(); stopSe();
       document.getElementById('playerBgLayer').style.backgroundImage = '';
       document.getElementById('spriteLeft').style.opacity = '0';
       document.getElementById('spriteCenter').style.opacity = '0';
@@ -1016,7 +1021,7 @@
 
     function closePlayer() {
       clearInterval(typingTimer); clearShake(); clearColorMask();
-      bgmAudio.pause(); bgmAudio.currentTime = 0; seAudio.pause();
+      bgmAudio.pause(); bgmAudio.currentTime = 0; stopSe();
       currentPlayingBgmId = null;
       document.getElementById('playerOverlay').classList.add('hidden');
     }
@@ -1030,6 +1035,8 @@
       document.getElementById('playerProgress').textContent = `${playIdx + 1} / ${playQueue.length}`;
 
       clearShake(); clearColorMask();
+      // 前のセリフで再生中のSEを確実に停止
+      stopSe();
 
       const bgLayer = document.getElementById('playerBgLayer');
       if (block.bgId === 'black') {
